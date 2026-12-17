@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Steven Castro — QA AI Engineer</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta
+      name="description"
+      content="Portafolio 3D interactivo de Steven Castro — QA AI Engineer."
+    />
+    <meta property="og:title" content="Steven Castro — QA AI Engineer" />
+    <meta
+      property="og:description"
+      content="Interactive 3D QA Arcade portfolio showcasing Playwright, AI QA tooling, API & Hybrid Testing."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://jeffercastro.github.io/" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <!-- WebGL 3D Canvas Container -->
+    <div id="canvas-root" aria-label="Escena 3D interactiva QA Arcade"></div>
+
+    <!-- Loading Overlay -->
+    <div id="loader" class="loader">
+      <div class="loader-card">
+        <div class="loader-badge">QA AI ENGINEER // PORTFOLIO</div>
+        <h1 class="loader-title">STEVEN <span>CASTRO</span></h1>
+        <p class="loader-sub">Inicializando escena 3D, shaders y estación QA...</p>
+        <div class="loader-bar">
+          <div id="loader-fill" class="loader-fill"></div>
+        </div>
+        <div id="loader-status" class="loader-status">CHECKING GPU PIPELINE...</div>
+      </div>
+    </div>
+
+    <!-- Hover 3D Tooltip -->
+    <div id="tooltip" class="tooltip" role="status" aria-live="polite">
+      <span id="tooltip-tag" class="tooltip-tag">ZONE</span>
+      <span id="tooltip-text" class="tooltip-text">Click para enfocar</span>
+    </div>
+
+    <!-- Top-Left Brand + Telemetry HUD -->
+    <header class="hud-top-left">
+      <button id="btn-home" class="brand-pill" title="Volver a vista general">
+        <span class="status-dot"></span>
+        <span class="brand-name" id="hud-brand-name">Steven Castro</span>
+        <span class="brand-role" id="hud-brand-role">QA AI Engineer</span>
+      </button>
+
+      <div id="telemetry-panel" class="telemetry-pill" title="Telemetría en tiempo real">
+        <span class="tel-item"><b>FPS</b> <span id="tel-fps">60</span></span>
+        <span class="tel-sep">|</span>
+        <span class="tel-item"><b>DRAW</b> <span id="tel-draws">0</span></span>
+        <span class="tel-sep">|</span>
+        <span class="tel-item"><b>TRIS</b> <span id="tel-tris">0</span></span>
+      </div>
+    </header>
+
+    <!-- Top-Right Controls: Bug Hunt Counter, Audio, Quality, 2D Mode -->
+    <div class="hud-top-right">
+      <button id="btn-bugs" class="hud-btn hud-btn-bugs" title="Caza los 5 bugs ocultos en el escenario 3D">
+        <span class="bug-icon">🐞</span>
+        <span>BUGS: <strong id="bug-counter">0/5</strong></span>
+      </button>
+      <button id="btn-audio" class="hud-btn" title="Activar / silenciar efectos retro" aria-pressed="false">
+        <span id="audio-icon">🔇</span>
+        <span class="hud-btn-label">SFX</span>
+      </button>
+      <button id="btn-lang" class="hud-btn" title="Cambiar idioma ES / EN (Tecla L)">
+        <span>🌐</span>
+        <span id="lang-label" class="hud-btn-label">ES</span>
+      </button>
+      <button id="btn-theme" class="hud-btn" title="Cambiar paleta de color (Tecla T)">
+        <span>🎨</span>
+        <span id="theme-label" class="hud-btn-label">CYBER</span>
+      </button>
+      <button id="btn-quality" class="hud-btn" title="Cambiar calidad gráfica (Auto / High / Eco)">
+        <span>⚡</span>
+        <span id="quality-label" class="hud-btn-label">HIGH</span>
+      </button>
+      <button id="btn-lite" class="hud-btn" title="Cambiar a vista rápida de lectura 2D">
+        <span>📄</span>
+        <span class="hud-btn-label">2D</span>
+      </button>
+    </div>
+
+    <!-- Bottom Navigation Dock -->
+    <nav class="hud-dock" aria-label="Zonas del portafolio">
+      <button class="dock-btn active" data-zone="overview">
+        <span class="dock-key">1</span>
+        <span>Vista General</span>
+      </button>
+      <button class="dock-btn" data-zone="projects">
+        <span class="dock-key">2</span>
+        <span>Proyectos</span>
+      </button>
+      <button class="dock-btn" data-zone="skills">
+        <span class="dock-key">3</span>
+        <span>Skills</span>
+      </button>
+      <button class="dock-btn" data-zone="about">
+        <span class="dock-key">4</span>
+        <span>Sobre Mí</span>
+      </button>
+      <button class="dock-btn" data-zone="contact">
+        <span class="dock-key">5</span>
+        <span>Contacto</span>
+      </button>
+    </nav>
+
+    <!-- Hint Bar -->
+    <div id="hint-bar" class="hint-bar">
+      Arrastra para rotar · Rueda para zoom · Haz clic en la cabina, monitores, cápsula o letreros
+    </div>
+
+    <!-- Side Detail Drawer (opens when focusing a zone) -->
+    <aside id="zone-drawer" class="zone-drawer" aria-hidden="true">
+      <div class="drawer-header">
+        <div>
+          <div id="drawer-kicker" class="drawer-kicker">ZONE // 01</div>
+          <h2 id="drawer-title" class="drawer-title">Proyectos QA</h2>
+        </div>
+        <button id="drawer-close" class="drawer-close" title="Volver a vista general (Esc)">✕</button>
+      </div>
+      <div id="drawer-body" class="drawer-body"></div>
+    </aside>
+
+    <!-- Toast Notification (for Bug Hunt achievements) -->
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <!-- 2D Quick-Read / Accessible Mode Modal -->
+    <section id="lite-overlay" class="lite-overlay" aria-hidden="true">
+      <div class="lite-container">
+        <div class="lite-topbar">
+          <div>
+            <div class="drawer-kicker">QUICK-READ // ACCESSIBLE MODE</div>
+            <h2 id="lite-name" class="lite-title">QA Tester Portfolio</h2>
+          </div>
+          <button id="lite-close" class="hud-btn">← Volver al 3D</button>
+        </div>
+        <div id="lite-content" class="lite-content"></div>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
