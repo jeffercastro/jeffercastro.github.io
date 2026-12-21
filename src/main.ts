@@ -283,4 +283,5 @@ function bootstrap(): void {
   }
 }
 
-bootstrap();
+// Let the browser paint the initial loader frame immediately before WebGL init
+requestAnimationFrame(() => bootstrap());

@@ -1,0 +1,60 @@
+name: Automated QA & Performance Suite
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  qa-performance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Run Automated E2E & Performance QA Suite
+        run: npm run test:qa
+
+      - name: Upload Playwright HTML Report (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-html-report
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Upload Step-by-Step Visual Report & Perf Metrics (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-step-and-perf-reports
+          path: |
+            step-reports/
+            perf-reports/
+          retention-days: 14
+
+      - name: Upload Failure Artifacts (screenshots, videos, traces)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-diagnostics
+          path: test-results/
+          retention-days: 14
