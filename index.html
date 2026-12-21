@@ -2,7 +2,7 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Steven Castro — QA AI Engineer</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta
@@ -46,49 +46,52 @@
       <span id="tooltip-text" class="tooltip-text">Click para enfocar</span>
     </div>
 
-    <!-- Top-Left Brand + Telemetry HUD -->
-    <header class="hud-top-left">
-      <button id="btn-home" class="brand-pill" title="Volver a vista general">
-        <span class="status-dot"></span>
-        <span class="brand-name" id="hud-brand-name">Steven Castro</span>
-        <span class="brand-role" id="hud-brand-role">QA AI Engineer</span>
-      </button>
+    <!-- Top HUD Bar (prevents overlap between brand and controls on all viewports) -->
+    <div class="hud-topbar">
+      <!-- Top-Left Brand + Telemetry HUD -->
+      <header class="hud-top-left">
+        <button id="btn-home" class="brand-pill" title="Volver a vista general">
+          <span class="status-dot"></span>
+          <span class="brand-name" id="hud-brand-name">Steven Castro</span>
+          <span class="brand-role" id="hud-brand-role">QA AI Engineer</span>
+        </button>
 
-      <div id="telemetry-panel" class="telemetry-pill" title="Telemetría en tiempo real">
-        <span class="tel-item"><b>FPS</b> <span id="tel-fps">60</span></span>
-        <span class="tel-sep">|</span>
-        <span class="tel-item"><b>DRAW</b> <span id="tel-draws">0</span></span>
-        <span class="tel-sep">|</span>
-        <span class="tel-item"><b>TRIS</b> <span id="tel-tris">0</span></span>
+        <div id="telemetry-panel" class="telemetry-pill" title="Telemetría en tiempo real">
+          <span class="tel-item"><b>FPS</b> <span id="tel-fps">60</span></span>
+          <span class="tel-sep">|</span>
+          <span class="tel-item"><b>DRAW</b> <span id="tel-draws">0</span></span>
+          <span class="tel-sep">|</span>
+          <span class="tel-item"><b>TRIS</b> <span id="tel-tris">0</span></span>
+        </div>
+      </header>
+
+      <!-- Top-Right Controls: Bug Hunt Counter, Audio, Quality, 2D Mode -->
+      <div class="hud-top-right">
+        <button id="btn-bugs" class="hud-btn hud-btn-bugs" title="Caza los 5 bugs ocultos en el escenario 3D">
+          <span class="bug-icon">🐞</span>
+          <span><span class="bug-label">BUGS: </span><strong id="bug-counter">0/5</strong></span>
+        </button>
+        <button id="btn-audio" class="hud-btn" title="Activar / silenciar efectos retro" aria-pressed="false">
+          <span id="audio-icon">🔇</span>
+          <span class="hud-btn-label">SFX</span>
+        </button>
+        <button id="btn-lang" class="hud-btn" title="Cambiar idioma ES / EN (Tecla L)">
+          <span>🌐</span>
+          <span id="lang-label" class="hud-btn-label">ES</span>
+        </button>
+        <button id="btn-theme" class="hud-btn" title="Cambiar paleta de color (Tecla T)">
+          <span>🎨</span>
+          <span id="theme-label" class="hud-btn-label">CYBER</span>
+        </button>
+        <button id="btn-quality" class="hud-btn" title="Cambiar calidad gráfica (Auto / High / Eco)">
+          <span>⚡</span>
+          <span id="quality-label" class="hud-btn-label">HIGH</span>
+        </button>
+        <button id="btn-lite" class="hud-btn" title="Cambiar a vista rápida de lectura 2D">
+          <span>📄</span>
+          <span class="hud-btn-label">2D</span>
+        </button>
       </div>
-    </header>
-
-    <!-- Top-Right Controls: Bug Hunt Counter, Audio, Quality, 2D Mode -->
-    <div class="hud-top-right">
-      <button id="btn-bugs" class="hud-btn hud-btn-bugs" title="Caza los 5 bugs ocultos en el escenario 3D">
-        <span class="bug-icon">🐞</span>
-        <span>BUGS: <strong id="bug-counter">0/5</strong></span>
-      </button>
-      <button id="btn-audio" class="hud-btn" title="Activar / silenciar efectos retro" aria-pressed="false">
-        <span id="audio-icon">🔇</span>
-        <span class="hud-btn-label">SFX</span>
-      </button>
-      <button id="btn-lang" class="hud-btn" title="Cambiar idioma ES / EN (Tecla L)">
-        <span>🌐</span>
-        <span id="lang-label" class="hud-btn-label">ES</span>
-      </button>
-      <button id="btn-theme" class="hud-btn" title="Cambiar paleta de color (Tecla T)">
-        <span>🎨</span>
-        <span id="theme-label" class="hud-btn-label">CYBER</span>
-      </button>
-      <button id="btn-quality" class="hud-btn" title="Cambiar calidad gráfica (Auto / High / Eco)">
-        <span>⚡</span>
-        <span id="quality-label" class="hud-btn-label">HIGH</span>
-      </button>
-      <button id="btn-lite" class="hud-btn" title="Cambiar a vista rápida de lectura 2D">
-        <span>📄</span>
-        <span class="hud-btn-label">2D</span>
-      </button>
     </div>
 
     <!-- Bottom Navigation Dock -->
