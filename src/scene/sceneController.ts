@@ -285,6 +285,9 @@ export class SceneController {
     this.quality = this.quality === 'HIGH' ? 'ECO' : 'HIGH';
     this.lowFpsStreak = 0;
     this.dprSteppedDown = false;
+    this.frameCount = 0;
+    this.fpsAccum = 0;
+    this.wakeActivity();
     const isHigh = this.quality === 'HIGH';
     const dpr = this.computeTargetDpr();
     this.renderer.setPixelRatio(dpr);
