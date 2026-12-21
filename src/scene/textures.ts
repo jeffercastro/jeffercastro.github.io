@@ -1,17 +1,33 @@
 import * as THREE from 'three';
 
-function makeCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function makeCanvas(
+  width: number,
+  height: number,
+  alpha = false
+): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { alpha })!;
   return [canvas, ctx];
 }
 
-function toTexture(canvas: HTMLCanvasElement, repeat = false): THREE.CanvasTexture {
+function toTexture(
+  canvas: HTMLCanvasElement,
+  repeat = false,
+  dynamic = false
+): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  if (dynamic) {
+    // Dynamic live screens: skip mipmap regeneration on every GPU upload
+    tex.generateMipmaps = false;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = 1;
+  } else {
+    tex.anisotropy = 2;
+  }
   if (repeat) {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
@@ -29,7 +45,8 @@ export interface LiveScreens {
 
 /** Rooftop billboard: QA ARCADE / BUG LAB */
 export function createRooftopSignTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(1024, 280);
+  const [canvas, ctx] = makeCanvas(768, 210);
+  ctx.scale(0.75, 0.75);
 
   // Dark brushed metal backing
   const bg = ctx.createLinearGradient(0, 0, 0, 280);
@@ -208,7 +225,8 @@ export function createVendingFrontTexture(contact: {
   github: string;
   linkedin: string;
 }): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 768);
+  const [canvas, ctx] = makeCanvas(384, 576);
+  ctx.scale(0.75, 0.75);
   ctx.fillStyle = '#0c1124';
   ctx.fillRect(0, 0, 512, 768);
 
@@ -344,7 +362,8 @@ export function createVendingFrontTexture(contact: {
 
 /** Urban Sidewalk with weathered concrete slabs, QA hazard stripe & painted stencil */
 export function createFloorTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 512);
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.scale(0.5, 0.5);
   ctx.fillStyle = '#121728';
   ctx.fillRect(0, 0, 512, 512);
 
@@ -369,7 +388,7 @@ export function createFloorTexture(): THREE.CanvasTexture {
   }
 
   // Subtle asphalt grain & wet micro-speckles
-  for (let i = 0; i < 1400; i++) {
+  for (let i = 0; i < 480; i++) {
     const x = Math.random() * 512;
     const y = Math.random() * 512;
     const alpha = Math.random() * 0.09;
@@ -384,7 +403,8 @@ export function createFloorTexture(): THREE.CanvasTexture {
 
 /** Cyberpunk Architectural Paneled Wall Texture (seams, rivets, vents, subtle grime) */
 export function createWallPanelTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(512, 512);
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.scale(0.5, 0.5);
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
   grad.addColorStop(0, '#2a345c');
   grad.addColorStop(0.55, '#202847');
@@ -513,14 +533,16 @@ export function createOpenSignTexture(): THREE.CanvasTexture {
 
 /** Soft radial contact shadow decal (zero shadow-map overhead) */
 export function createContactShadowTexture(): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(256, 256);
-  const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 124);
+  const [canvas, ctx] = makeCanvas(128, 128, true);
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
   grad.addColorStop(0, 'rgba(2, 4, 12, 0.72)');
   grad.addColorStop(0.6, 'rgba(2, 4, 12, 0.34)');
   grad.addColorStop(1, 'rgba(2, 4, 12, 0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 128, 128);
   const tex = new THREE.CanvasTexture(canvas);
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearFilter;
   tex.needsUpdate = true;
   return tex;
 }
@@ -663,10 +685,10 @@ export function createPosterTexture(variant: 'fps' | 'wanted' | 'arcade'): THREE
  * for authentic animated screens at negligible CPU cost.
  */
 export function createLiveScreens(): LiveScreens {
-  // 1. Center QA Test Runner Monitor (scaled 0.75x for ~44% less GPU upload bandwidth)
-  const [mCanvas, mCtx] = makeCanvas(384, 240);
-  mCtx.scale(0.75, 0.75);
-  const mTex = toTexture(mCanvas);
+  // 1. Center QA Test Runner Monitor (no mipmaps -> zero GPU mip regen overhead)
+  const [mCanvas, mCtx] = makeCanvas(320, 200);
+  mCtx.scale(320 / 512, 200 / 320);
+  const mTex = toTexture(mCanvas, false, true);
 
   const updateMain = (t: number, bugsFound: number) => {
     mCtx.fillStyle = '#07101f';
@@ -717,10 +739,10 @@ export function createLiveScreens(): LiveScreens {
     mTex.needsUpdate = true;
   };
 
-  // 2. Retro Arcade CRT Screen (scaled 0.75x for crisp retro look + lower GPU upload cost)
-  const [aCanvas, aCtx] = makeCanvas(288, 240);
-  aCtx.scale(0.75, 0.75);
-  const aTex = toTexture(aCanvas);
+  // 2. Retro Arcade CRT Screen (no mipmaps -> instant GPU upload)
+  const [aCanvas, aCtx] = makeCanvas(256, 214);
+  aCtx.scale(256 / 384, 214 / 320);
+  const aTex = toTexture(aCanvas, false, true);
 
   const updateArcade = (t: number) => {
     aCtx.fillStyle = '#090418';
@@ -782,10 +804,10 @@ export function createLiveScreens(): LiveScreens {
     aTex.needsUpdate = true;
   };
 
-  // 3. Right Monitor: Frame-time Telemetry Graph (scaled 0.75x)
-  const [tCanvas, tCtx] = makeCanvas(288, 192);
-  tCtx.scale(0.75, 0.75);
-  const tTex = toTexture(tCanvas);
+  // 3. Right Monitor: Frame-time Telemetry Graph (no mipmaps)
+  const [tCanvas, tCtx] = makeCanvas(256, 170);
+  tCtx.scale(256 / 384, 170 / 256);
+  const tTex = toTexture(tCanvas, false, true);
 
   const updateTelemetry = (t: number) => {
     tCtx.fillStyle = '#090f20';

@@ -26,11 +26,12 @@ export function createPostPipeline(
     onSceneRenderStats(r.info.render.calls, r.info.render.triangles);
   };
 
+  // Quarter-resolution bloom: 75% less GPU fillrate with smoother neon glow
   const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth * 0.5, window.innerHeight * 0.5),
-    0.32,
-    0.38,
-    0.84
+    new THREE.Vector2(Math.max(1, Math.floor(window.innerWidth * 0.25)), Math.max(1, Math.floor(window.innerHeight * 0.25))),
+    0.3,
+    0.42,
+    0.85
   );
 
   composer.addPass(renderPass);
@@ -41,8 +42,12 @@ export function createPostPipeline(
     composer,
     bloomPass,
     resize: (width: number, height: number) => {
+      composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(width, height);
-      bloomPass.setSize(width * 0.5, height * 0.5);
+      bloomPass.setSize(
+        Math.max(1, Math.floor(width * 0.25)),
+        Math.max(1, Math.floor(height * 0.25))
+      );
     },
     dispose: () => {
       bloomPass.dispose();

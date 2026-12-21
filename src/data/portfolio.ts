@@ -71,7 +71,8 @@ export interface UiStrings {
   audioOff: string;
   qualityHigh: string;
   qualityEco: string;
-  themeNames: { CYBER: string; SYNTH: string; MATRIX: string };
+  themeNames: { CYBER: string; SYNTH: string; MATRIX: string; LIGHT: string };
+  webglFallbackToast: string;
   langSwitched: string;
   directChannel: string;
 }
@@ -119,7 +120,9 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       CYBER: '🌌 Tema CYBER NEON activado',
       SYNTH: '🌆 Tema SYNTHWAVE SUNSET activado',
       MATRIX: '🧪 Tema MATRIX QA activado',
+      LIGHT: '☀️ Tema LAB LIGHT (Claro) activado',
     },
+    webglFallbackToast: '📄 WebGL no disponible — Modo Lectura 2D activado automáticamente',
     langSwitched: '🌐 Idioma cambiado a Español',
     directChannel: 'Canal Directo',
   },
@@ -159,7 +162,9 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
       CYBER: '🌌 CYBER NEON theme active',
       SYNTH: '🌆 SYNTHWAVE SUNSET theme active',
       MATRIX: '🧪 MATRIX QA theme active',
+      LIGHT: '☀️ LAB LIGHT theme active',
     },
+    webglFallbackToast: '📄 WebGL unavailable — 2D Quick-Read mode enabled automatically',
     langSwitched: '🌐 Language switched to English',
     directChannel: 'Direct Contact',
   },

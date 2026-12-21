@@ -26,7 +26,7 @@ import {
   createSteamMaterial,
 } from './shaders';
 
-export type ThemeId = 'CYBER' | 'SYNTH' | 'MATRIX';
+export type ThemeId = 'CYBER' | 'SYNTH' | 'MATRIX' | 'LIGHT';
 
 export interface ThemePalette {
   id: ThemeId;
@@ -39,6 +39,7 @@ export interface ThemePalette {
   cssPrimary: string;
   cssSecondary: string;
   cssTertiary: string;
+  isLight?: boolean;
 }
 
 export const THEMES: Record<ThemeId, ThemePalette> = {
@@ -78,6 +79,19 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     cssSecondary: '#00d9a6',
     cssTertiary: '#7dffb3',
   },
+  LIGHT: {
+    id: 'LIGHT',
+    primary: 0x0284c7,
+    secondary: 0xdb2777,
+    tertiary: 0x059669,
+    accent: 0xd97706,
+    bg: 0xe6f0fa,
+    rain: 0x38bdf8,
+    cssPrimary: '#0284c7',
+    cssSecondary: '#db2777',
+    cssTertiary: '#059669',
+    isLight: true,
+  },
 };
 
 export type InteractiveMeta =
@@ -99,6 +113,8 @@ export interface DioramaHandles {
   liveScreens: LiveScreens;
   update: (elapsed: number, delta: number, bugsFound: number, hoveredZone: ZoneId | null) => void;
   applyTheme: (palette: ThemePalette) => void;
+  setEcoMode: (eco: boolean) => void;
+  setPixelRatio: (dpr: number) => void;
   triggerVictoryMode: () => void;
   dispose: () => void;
 }
@@ -208,13 +224,55 @@ function batchStaticMeshes(
 
     disposables.push(merged);
     const batchedMesh = new THREE.Mesh(merged, material);
-    batchedMesh.receiveShadow = meshes.some((m) => m.receiveShadow);
+    batchedMesh.matrixAutoUpdate = false;
+    batchedMesh.updateMatrix();
     root.add(batchedMesh);
 
     for (const m of meshes) {
       m.parent?.remove(m);
     }
   }
+}
+
+/**
+ * Helper to merge multiple geometries with optional per-part baked transforms
+ * and optional vertex colors into a single draw call.
+ */
+function mergeParts(
+  parts: Array<{ geo: THREE.BufferGeometry; matrix?: THREE.Matrix4; color?: number }>,
+  disposables: Array<{ dispose: () => void }>,
+  useVertexColors = false
+): THREE.BufferGeometry {
+  const prepared: THREE.BufferGeometry[] = [];
+  const tmpColor = new THREE.Color();
+
+  for (const part of parts) {
+    const g = part.geo.index ? part.geo.toNonIndexed() : part.geo.clone();
+    if (part.matrix) g.applyMatrix4(part.matrix);
+    // Keep only position + normal (+ uv when not using vertex colors)
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== 'position' && attr !== 'normal' && (useVertexColors || attr !== 'uv')) {
+        g.deleteAttribute(attr);
+      }
+    }
+    if (useVertexColors) {
+      tmpColor.setHex(part.color ?? 0xffffff);
+      const count = g.attributes.position.count;
+      const colors = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        colors[i * 3] = tmpColor.r;
+        colors[i * 3 + 1] = tmpColor.g;
+        colors[i * 3 + 2] = tmpColor.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    }
+    prepared.push(g);
+  }
+
+  const merged = mergeGeometries(prepared, false)!;
+  prepared.forEach((g) => g.dispose());
+  disposables.push(merged);
+  return merged;
 }
 
 export function buildDiorama(): DioramaHandles {
@@ -242,83 +300,71 @@ export function buildDiorama(): DioramaHandles {
   const liveScreens = createLiveScreens();
   disposables.push(liveScreens);
 
-  // Shared Materials (minimizes shader switches & state changes)
+  // Shared Lightweight Materials (Lambert/Phong/Basic -> ~3-5x faster fragment shaders on iGPU/mobile)
   const matDarkMetal = track(
-    new THREE.MeshStandardMaterial({ color: 0x1e2640, roughness: 0.42, metalness: 0.58 })
+    new THREE.MeshPhongMaterial({ color: 0x1e2640, specular: 0x5577aa, shininess: 42 })
   );
   const matWall = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       map: wallPanelTex,
-      roughness: 0.64,
-      metalness: 0.24,
     })
   );
   const matHazard = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshLambertMaterial({
       map: hazardTex,
-      roughness: 0.5,
-      metalness: 0.15,
     })
   );
   const matArcadeSide = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhongMaterial({
       map: arcadeSideTex,
-      roughness: 0.36,
-      metalness: 0.35,
+      specular: 0x445577,
+      shininess: 35,
     })
   );
   const matWallDark = track(
-    new THREE.MeshStandardMaterial({ color: 0x171d36, roughness: 0.62, metalness: 0.32 })
+    new THREE.MeshLambertMaterial({ color: 0x171d36 })
   );
   const matFloor = track(
-    new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.58, metalness: 0.25 })
+    new THREE.MeshLambertMaterial({ map: floorTex })
   );
   const matDesk = track(
-    new THREE.MeshStandardMaterial({ color: 0x1e2846, roughness: 0.38, metalness: 0.52 })
+    new THREE.MeshPhongMaterial({ color: 0x1e2846, specular: 0x6688bb, shininess: 48 })
   );
   const matArcadeBody = track(
-    new THREE.MeshStandardMaterial({ color: 0x1c1738, roughness: 0.36, metalness: 0.42 })
+    new THREE.MeshPhongMaterial({ color: 0x1c1738, specular: 0x664499, shininess: 40 })
   );
   const matCyanNeon = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshBasicMaterial({
       color: 0x00f0ff,
-      emissive: 0x00f0ff,
-      emissiveIntensity: 1.45,
-      roughness: 0.2,
+      toneMapped: false,
     })
   );
   const matMagentaNeon = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshBasicMaterial({
       color: 0xff2e97,
-      emissive: 0xff2e97,
-      emissiveIntensity: 1.5,
-      roughness: 0.2,
+      toneMapped: false,
     })
   );
   const matEmeraldNeon = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshBasicMaterial({
       color: 0x00ff9d,
-      emissive: 0x00ff9d,
-      emissiveIntensity: 1.45,
-      roughness: 0.2,
+      toneMapped: false,
     })
   );
   const matAmberNeon = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshBasicMaterial({
       color: 0xffb830,
-      emissive: 0xffb830,
-      emissiveIntensity: 1.45,
-      roughness: 0.25,
+      toneMapped: false,
     })
   );
   const matGlass = track(
-    new THREE.MeshPhysicalMaterial({
+    new THREE.MeshLambertMaterial({
       color: 0x7ef9ff,
+      emissive: 0x1a5566,
       transparent: true,
       opacity: 0.22,
-      roughness: 0.12,
-      metalness: 0.1,
       side: THREE.DoubleSide,
+      depthWrite: false,
     })
   );
   const matContactShadow = track(
@@ -379,10 +425,8 @@ export function buildDiorama(): DioramaHandles {
   root.add(trimLeft);
 
   // Subtle floor mat under desk
-  const rug = new THREE.Mesh(
-    track(new THREE.BoxGeometry(3.2, 0.02, 2.2)),
-    track(new THREE.MeshStandardMaterial({ color: 0x1a1338, roughness: 0.9 }))
-  );
+  const matRug = track(new THREE.MeshLambertMaterial({ color: 0x1a1338 }));
+  const rug = new THREE.Mesh(track(new THREE.BoxGeometry(3.2, 0.02, 2.2)), matRug);
   rug.position.set(-0.25, 0.01, -0.55);
   root.add(rug);
   const rugBorder = new THREE.Mesh(track(new THREE.BoxGeometry(3.26, 0.015, 2.26)), matMagentaNeon);
@@ -436,7 +480,7 @@ export function buildDiorama(): DioramaHandles {
   // Instanced Sloped Awning Slats along the front roof overhang (16 slats = 1 draw call!)
   const slatGeo = track(new THREE.BoxGeometry(0.36, 0.07, 1.05));
   const slatMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x22294a, roughness: 0.45, metalness: 0.4 })
+    new THREE.MeshLambertMaterial({ color: 0x22294a })
   );
   const awningCount = 16;
   const awningInst = new THREE.InstancedMesh(slatGeo, slatMat, awningCount);
@@ -463,12 +507,10 @@ export function buildDiorama(): DioramaHandles {
   signGroup.add(signBack);
 
   const signFaceMat = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshBasicMaterial({
       map: rooftopTex,
-      emissiveMap: rooftopTex,
-      emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 1.05,
-      roughness: 0.25,
+      color: 0xffffff,
+      toneMapped: false,
     })
   );
   const signFace = new THREE.Mesh(track(new THREE.PlaneGeometry(4.92, 1.28)), signFaceMat);
@@ -509,12 +551,10 @@ export function buildDiorama(): DioramaHandles {
   const openSign = new THREE.Mesh(
     track(new THREE.PlaneGeometry(0.95, 0.36)),
     track(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         map: openSignTex,
-        emissiveMap: openSignTex,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 1.15,
         side: THREE.DoubleSide,
+        toneMapped: false,
       })
     )
   );
@@ -529,12 +569,9 @@ export function buildDiorama(): DioramaHandles {
   bladeGroup.add(bladeBox);
 
   const bladeFaceMat = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshBasicMaterial({
       map: bladeTex,
-      emissiveMap: bladeTex,
-      emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 1.25,
-      roughness: 0.3,
+      toneMapped: false,
     })
   );
   const bladePlaneGeo = track(new THREE.PlaneGeometry(0.76, 2.2));
@@ -578,12 +615,17 @@ export function buildDiorama(): DioramaHandles {
   const fanGroup = new THREE.Group();
   fanGroup.userData.dynamic = true;
   fanGroup.position.set(-0.2, 0, 0.38);
-  const bladeGeo = track(new THREE.BoxGeometry(0.48, 0.09, 0.02));
+  const bladeGeo = new THREE.BoxGeometry(0.48, 0.09, 0.02);
+  const fanParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
   for (let i = 0; i < 3; i++) {
-    const b = new THREE.Mesh(bladeGeo, matWallDark);
-    b.rotation.z = (i * Math.PI) / 3;
-    fanGroup.add(b);
+    fanParts.push({
+      geo: bladeGeo,
+      matrix: new THREE.Matrix4().makeRotationZ((i * Math.PI) / 3),
+    });
   }
+  const mergedFanGeo = mergeParts(fanParts, disposables);
+  bladeGeo.dispose();
+  fanGroup.add(new THREE.Mesh(mergedFanGeo, matWallDark));
   acGroup.add(fanGroup);
   root.add(acGroup);
 
@@ -594,20 +636,19 @@ export function buildDiorama(): DioramaHandles {
   mast.position.y = 0.78;
   antennaGroup.add(mast);
   const dish = new THREE.Mesh(
-    track(new THREE.SphereGeometry(0.42, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.42)),
+    track(new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.42)),
     matWall
   );
   dish.position.set(0, 1.05, 0.14);
   dish.rotation.x = Math.PI * 0.65;
   antennaGroup.add(dish);
   const beaconMat = track(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshBasicMaterial({
       color: 0xff2e97,
-      emissive: 0xff2e97,
-      emissiveIntensity: 2.5,
+      toneMapped: false,
     })
   );
-  const beacon = new THREE.Mesh(track(new THREE.SphereGeometry(0.08, 10, 10)), beaconMat);
+  const beacon = new THREE.Mesh(track(new THREE.SphereGeometry(0.08, 8, 8)), beaconMat);
   beacon.userData.dynamic = true;
   beacon.position.y = 1.6;
   antennaGroup.add(beacon);
@@ -639,11 +680,9 @@ export function buildDiorama(): DioramaHandles {
   const marqueeFace = new THREE.Mesh(
     track(new THREE.PlaneGeometry(1.04, 0.27)),
     track(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         map: marqueeTex,
-        emissiveMap: marqueeTex,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 1.4,
+        toneMapped: false,
       })
     )
   );
@@ -673,7 +712,7 @@ export function buildDiorama(): DioramaHandles {
   // 6 Instanced Arcade Buttons
   const btnGeo = track(new THREE.CylinderGeometry(0.032, 0.035, 0.03, 10));
   const btnMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x333333, roughness: 0.2 })
+    new THREE.MeshBasicMaterial({ color: 0xffffff })
   );
   const btnInst = new THREE.InstancedMesh(btnGeo, btnMat, 6);
   const btnColors = [0x00f0ff, 0x00ff9d, 0xff2e97, 0xffb830, 0x00f0ff, 0xff2e97];
@@ -719,9 +758,10 @@ export function buildDiorama(): DioramaHandles {
   const stoolBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.26, 0.05, 14)), matDarkMetal);
   stoolBase.position.y = 0.025;
   stool.add(stoolBase);
+  const matStoolSeat = track(new THREE.MeshLambertMaterial({ color: 0xff2e97 }));
   const stoolSeat = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.23, 0.23, 0.1, 16)),
-    track(new THREE.MeshStandardMaterial({ color: 0xff2e97, roughness: 0.45 }))
+    track(new THREE.CylinderGeometry(0.23, 0.23, 0.1, 14)),
+    matStoolSeat
   );
   stoolSeat.position.y = 0.64;
   stool.add(stoolSeat);
@@ -779,11 +819,9 @@ export function buildDiorama(): DioramaHandles {
   const leftFace = new THREE.Mesh(
     track(new THREE.PlaneGeometry(0.5, 0.78)),
     track(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         map: bugBoardTex,
-        emissiveMap: bugBoardTex,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 1.05,
+        toneMapped: false,
       })
     )
   );
@@ -839,13 +877,13 @@ export function buildDiorama(): DioramaHandles {
 
   // QA Coffee Mug + Rising GLSL Steam
   const mug = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.065, 0.058, 0.14, 12)),
-    track(new THREE.MeshStandardMaterial({ color: 0xeaf4ff, roughness: 0.3 }))
+    track(new THREE.CylinderGeometry(0.065, 0.058, 0.14, 10)),
+    track(new THREE.MeshLambertMaterial({ color: 0xeaf4ff }))
   );
   mug.position.set(0.76, 1.015, 0.24);
   deskGroup.add(mug);
 
-  const steamPlane = new THREE.Mesh(track(new THREE.PlaneGeometry(0.24, 0.45, 6, 12)), matSteam);
+  const steamPlane = new THREE.Mesh(track(new THREE.PlaneGeometry(0.24, 0.45, 4, 8)), matSteam);
   steamPlane.position.set(0.76, 1.32, 0.24);
   deskGroup.add(steamPlane);
 
@@ -853,8 +891,8 @@ export function buildDiorama(): DioramaHandles {
   const duck = new THREE.Group();
   duck.position.set(0.95, 0.99, 0.16);
   duck.rotation.y = -0.6;
-  const matYellow = track(new THREE.MeshStandardMaterial({ color: 0xffd233, roughness: 0.35 }));
-  const matOrange = track(new THREE.MeshStandardMaterial({ color: 0xff6b2b, roughness: 0.4 }));
+  const matYellow = track(new THREE.MeshLambertMaterial({ color: 0xffd233 }));
+  const matOrange = track(new THREE.MeshLambertMaterial({ color: 0xff6b2b }));
   const duckBody = new THREE.Mesh(track(new THREE.SphereGeometry(0.065, 10, 10)), matYellow);
   duckBody.scale.set(1.2, 0.85, 0.9);
   duck.add(duckBody);
@@ -971,39 +1009,45 @@ export function buildDiorama(): DioramaHandles {
   capRing.position.y = 2.28;
   labGroup.add(capRing);
 
-  // Floating 3D Hologram "Pixel Bug Specimen #404" inside the tube!
+  // Floating 3D Hologram "Pixel Bug Specimen #404" inside the tube (merged into 1 draw call + ring!)
   const holoBug = new THREE.Group();
   holoBug.userData.dynamic = true;
   holoBug.position.y = 1.45;
-  const bugShell = new THREE.Mesh(track(new THREE.IcosahedronGeometry(0.28, 1)), matHologram);
-  bugShell.scale.set(1.0, 0.72, 1.28);
-  holoBug.add(bugShell);
 
-  const bugHead = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.14, 0)), matHologram);
-  bugHead.position.set(0, -0.02, 0.34);
-  holoBug.add(bugHead);
+  const holoParts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+  const shellGeo = new THREE.IcosahedronGeometry(0.28, 1);
+  holoParts.push({ geo: shellGeo, matrix: new THREE.Matrix4().makeScale(1.0, 0.72, 1.28) });
 
-  // 6 holographic legs + 2 antennae
-  const legGeo = track(new THREE.BoxGeometry(0.28, 0.035, 0.035));
+  const headGeo = new THREE.OctahedronGeometry(0.14, 0);
+  holoParts.push({ geo: headGeo, matrix: new THREE.Matrix4().makeTranslation(0, -0.02, 0.34) });
+
+  const legGeo = new THREE.BoxGeometry(0.28, 0.035, 0.035);
   for (let i = 0; i < 6; i++) {
     const side = i < 3 ? -1 : 1;
     const idx = i % 3;
-    const leg = new THREE.Mesh(legGeo, matHologram);
-    leg.position.set(side * 0.32, -0.06, -0.18 + idx * 0.18);
-    leg.rotation.z = side * -0.45;
-    holoBug.add(leg);
+    dummy.position.set(side * 0.32, -0.06, -0.18 + idx * 0.18);
+    dummy.rotation.set(0, 0, side * -0.45);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    holoParts.push({ geo: legGeo, matrix: dummy.matrix.clone() });
   }
-  const antGeo = track(new THREE.BoxGeometry(0.03, 0.18, 0.03));
+  const antGeo = new THREE.BoxGeometry(0.03, 0.18, 0.03);
   for (const side of [-1, 1]) {
-    const ant = new THREE.Mesh(antGeo, matHologram);
-    ant.position.set(side * 0.08, 0.12, 0.42);
-    ant.rotation.x = 0.45;
-    ant.rotation.z = side * -0.35;
-    holoBug.add(ant);
+    dummy.position.set(side * 0.08, 0.12, 0.42);
+    dummy.rotation.set(0.45, 0, side * -0.35);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    holoParts.push({ geo: antGeo, matrix: dummy.matrix.clone() });
   }
+  const mergedHoloGeo = mergeParts(holoParts, disposables);
+  shellGeo.dispose();
+  headGeo.dispose();
+  legGeo.dispose();
+  antGeo.dispose();
+  holoBug.add(new THREE.Mesh(mergedHoloGeo, matHologram));
 
   // Orbiting diagnostic ring around specimen
-  const diagRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.44, 0.014, 6, 32)), matHologram);
+  const diagRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.44, 0.014, 6, 24)), matHologram);
   diagRing.rotation.x = Math.PI * 0.35;
   holoBug.add(diagRing);
   labGroup.add(holoBug);
@@ -1032,12 +1076,9 @@ export function buildDiorama(): DioramaHandles {
   const vendFront = new THREE.Mesh(
     track(new THREE.PlaneGeometry(1.12, 2.2)),
     track(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshBasicMaterial({
         map: vendingTex,
-        emissiveMap: vendingTex,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: 1.15,
-        roughness: 0.25,
+        toneMapped: false,
       })
     )
   );
@@ -1100,11 +1141,22 @@ export function buildDiorama(): DioramaHandles {
   addCatenaryCable(new THREE.Vector3(2.45, 5.05, -1.35), new THREE.Vector3(2.15, 4.95, 1.05), 0.42);
   addCatenaryCable(new THREE.Vector3(-2.15, 4.55, -1.25), new THREE.Vector3(-1.95, 4.9, 1.05), 0.32);
 
-  // Swaying Cyberpunk Paper Lanterns (Chochin) hanging beneath front roof overhang
+  // Swaying Cyberpunk Paper Lanterns (Chochin) — caps + cord merged into 1 mesh per lantern!
   const lanternGroups: THREE.Group[] = [];
-  const lanternGeo = track(new THREE.CylinderGeometry(0.11, 0.11, 0.3, 12));
-  const lanternCapGeo = track(new THREE.CylinderGeometry(0.08, 0.08, 0.04, 10));
-  const lanternCordGeo = track(new THREE.CylinderGeometry(0.01, 0.01, 0.24, 6));
+  const lanternGeo = track(new THREE.CylinderGeometry(0.11, 0.11, 0.3, 10));
+  const lanternCapGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.04, 8);
+  const lanternCordGeo = new THREE.CylinderGeometry(0.01, 0.01, 0.24, 6);
+  const mergedLanternFrameGeo = mergeParts(
+    [
+      { geo: lanternCordGeo, matrix: new THREE.Matrix4().makeTranslation(0, -0.12, 0) },
+      { geo: lanternCapGeo, matrix: new THREE.Matrix4().makeTranslation(0, -0.18, 0) },
+      { geo: lanternCapGeo, matrix: new THREE.Matrix4().makeTranslation(0, -0.5, 0) },
+    ],
+    disposables
+  );
+  lanternCapGeo.dispose();
+  lanternCordGeo.dispose();
+
   const lanternPositions: Array<[number, number]> = [
     [-1.4, 2.86],
     [0.0, 2.86],
@@ -1114,41 +1166,38 @@ export function buildDiorama(): DioramaHandles {
     const pivot = new THREE.Group();
     pivot.userData.dynamic = true;
     pivot.position.set(lx, 3.24, lz);
-    const cord = new THREE.Mesh(lanternCordGeo, matWallDark);
-    cord.position.y = -0.12;
-    pivot.add(cord);
+    pivot.add(new THREE.Mesh(mergedLanternFrameGeo, matDarkMetal));
     const body = new THREE.Mesh(
       lanternGeo,
       idx === 1 ? matCyanNeon : matMagentaNeon
     );
     body.position.y = -0.34;
     pivot.add(body);
-    const topCap = new THREE.Mesh(lanternCapGeo, matDarkMetal);
-    topCap.position.y = -0.18;
-    pivot.add(topCap);
-    const botCap = new THREE.Mesh(lanternCapGeo, matDarkMetal);
-    botCap.position.y = -0.5;
-    pivot.add(botCap);
     root.add(pivot);
     lanternGroups.push(pivot);
   });
 
-  // Wet Reflective Sidewalk Puddles with Animated Raindrop Ripples
+  // Wet Reflective Sidewalk Puddles (3 puddles merged into 1 single ShaderMaterial draw call!)
   const matPuddle = track(createPuddleMaterial(0x00f0ff, 0xff2e97));
-  const puddleGeo = track(new THREE.PlaneGeometry(1, 1));
+  const puddlePlane = new THREE.PlaneGeometry(1, 1);
   const puddleSpecs: Array<[number, number, number, number, number]> = [
     [-0.75, 2.9, 1.85, 1.25, 0.25],
     [1.45, 3.15, 1.55, 1.15, -0.4],
     [0.55, 1.85, 1.25, 0.9, 0.65],
   ];
-  puddleSpecs.forEach(([px, pz, sx, sz, rot]) => {
-    const puddle = new THREE.Mesh(puddleGeo, matPuddle);
-    puddle.rotation.x = -Math.PI / 2;
-    puddle.rotation.z = rot;
-    puddle.position.set(px, 0.012, pz);
-    puddle.scale.set(sx, sz, 1);
-    root.add(puddle);
+  const puddleParts = puddleSpecs.map(([px, pz, sx, sz, rot]) => {
+    dummy.position.set(px, 0.012, pz);
+    dummy.rotation.set(-Math.PI / 2, 0, rot);
+    dummy.scale.set(sx, sz, 1);
+    dummy.updateMatrix();
+    return { geo: puddlePlane, matrix: dummy.matrix.clone() };
   });
+  const mergedPuddlesGeo = mergeParts(puddleParts, disposables);
+  puddlePlane.dispose();
+  const puddlesMesh = new THREE.Mesh(mergedPuddlesGeo, matPuddle);
+  puddlesMesh.matrixAutoUpdate = false;
+  puddlesMesh.updateMatrix();
+  root.add(puddlesMesh);
 
   // =========================================================================
   // 7B. RETRO CONSOLE & CARTRIDGE DISPLAY SHELF + PIXEL-ART WALL POSTERS
@@ -1164,10 +1213,10 @@ export function buildDiorama(): DioramaHandles {
 
   // Retro Console 1: SNES-inspired Console
   const matRetroGray = track(
-    new THREE.MeshStandardMaterial({ color: 0x9aa4bf, roughness: 0.48, metalness: 0.2 })
+    new THREE.MeshLambertMaterial({ color: 0x9aa4bf })
   );
   const matRetroPurple = track(
-    new THREE.MeshStandardMaterial({ color: 0x6c4de6, roughness: 0.4, metalness: 0.2 })
+    new THREE.MeshLambertMaterial({ color: 0x6c4de6 })
   );
   const snes = new THREE.Group();
   snes.position.set(-0.82, 0.09, 0.02);
@@ -1211,7 +1260,7 @@ export function buildDiorama(): DioramaHandles {
   // Instanced Row of 8 Vibrant Retro Game Cartridges (1 draw call!)
   const cartGeo = track(new THREE.BoxGeometry(0.045, 0.18, 0.14));
   const cartMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.2 })
+    new THREE.MeshLambertMaterial({ color: 0xffffff })
   );
   const cartInst = new THREE.InstancedMesh(cartGeo, cartMat, 8);
   const cartColors = [0x00f0ff, 0xff2e97, 0xffb830, 0x00ff9d, 0x8b5cf6, 0x38bdf8, 0xf43f5e, 0xa3e635];
@@ -1252,12 +1301,8 @@ export function buildDiorama(): DioramaHandles {
     const face = new THREE.Mesh(
       track(new THREE.PlaneGeometry(0.68, 0.96)),
       track(
-        new THREE.MeshStandardMaterial({
+        new THREE.MeshBasicMaterial({
           map: tex,
-          emissiveMap: tex,
-          emissive: new THREE.Color(0xffffff),
-          emissiveIntensity: 0.68,
-          roughness: 0.35,
         })
       )
     );
@@ -1329,11 +1374,18 @@ export function buildDiorama(): DioramaHandles {
   skylineInst.instanceMatrix.needsUpdate = true;
   winInst.instanceMatrix.needsUpdate = true;
   if (winInst.instanceColor) winInst.instanceColor.needsUpdate = true;
+  skylineInst.matrixAutoUpdate = false;
+  skylineInst.updateMatrix();
+  winInst.matrixAutoUpdate = false;
+  winInst.updateMatrix();
+  awningInst.matrixAutoUpdate = false;
+  awningInst.updateMatrix();
   root.add(skylineInst);
   root.add(winInst);
 
   // =========================================================================
   // 9. INTERACTIVE EASTER EGG: 5 HIDDEN 3D GLITCH-BEETLE BUGS TO HUNT
+  //    Each bug's 7 parts are merged into 1 single vertex-colored draw call!
   // =========================================================================
   const bugLocations: Array<{ id: string; pos: [number, number, number]; hint: string }> = [
     { id: 'bug-ac', pos: [-2.1, 4.78, -1.15], hint: 'Glitch Bug en la unidad de A/C' },
@@ -1343,11 +1395,39 @@ export function buildDiorama(): DioramaHandles {
     { id: 'bug-bollard', pos: [-3.3, 0.2, 3.35], hint: 'Glitch Bug en la esquina neón' },
   ];
 
-  const bugThoraxGeo = track(new THREE.BoxGeometry(0.18, 0.1, 0.22));
-  const bugHeadGeo = track(new THREE.BoxGeometry(0.11, 0.08, 0.09));
-  const bugEyeGeo = track(new THREE.BoxGeometry(0.032, 0.032, 0.02));
-  const bugLegGeo = track(new THREE.BoxGeometry(0.28, 0.024, 0.024));
-  const bugRingGeo = track(new THREE.TorusGeometry(0.24, 0.016, 6, 18));
+  const bugThoraxGeo = new THREE.BoxGeometry(0.18, 0.1, 0.22);
+  const bugHeadGeo = new THREE.BoxGeometry(0.11, 0.08, 0.09);
+  const bugEyeGeo = new THREE.BoxGeometry(0.032, 0.032, 0.02);
+  const bugLegGeo = new THREE.BoxGeometry(0.28, 0.024, 0.024);
+  const bugRingGeo = new THREE.TorusGeometry(0.24, 0.016, 6, 16);
+
+  const ringMat4 = new THREE.Matrix4()
+    .makeTranslation(0, -0.04, 0)
+    .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+
+  const mergedBugGeo = mergeParts(
+    [
+      { geo: bugThoraxGeo, color: 0xff2e97 },
+      { geo: bugHeadGeo, matrix: new THREE.Matrix4().makeTranslation(0, -0.01, 0.14), color: 0x171d36 },
+      { geo: bugEyeGeo, matrix: new THREE.Matrix4().makeTranslation(-0.032, 0.01, 0.19), color: 0x00f0ff },
+      { geo: bugEyeGeo, matrix: new THREE.Matrix4().makeTranslation(0.032, 0.01, 0.19), color: 0x00f0ff },
+      { geo: bugLegGeo, matrix: new THREE.Matrix4().makeTranslation(0, -0.03, -0.06), color: 0x171d36 },
+      { geo: bugLegGeo, matrix: new THREE.Matrix4().makeTranslation(0, -0.03, 0.04), color: 0x171d36 },
+      { geo: bugRingGeo, matrix: ringMat4, color: 0xffb830 },
+    ],
+    disposables,
+    true
+  );
+  bugThoraxGeo.dispose();
+  bugHeadGeo.dispose();
+  bugEyeGeo.dispose();
+  bugLegGeo.dispose();
+  bugRingGeo.dispose();
+
+  const matBugMerged = track(
+    new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+  );
+  const bugHitGeo = track(new THREE.SphereGeometry(0.3, 6, 6));
   const bugs: HiddenBug[] = [];
 
   bugLocations.forEach((loc) => {
@@ -1355,33 +1435,10 @@ export function buildDiorama(): DioramaHandles {
     g.userData.dynamic = true;
     g.position.set(loc.pos[0], loc.pos[1], loc.pos[2]);
 
-    // Sculpted pixel-beetle body (unmistakably a QA Glitch-Bug!)
-    const thorax = new THREE.Mesh(bugThoraxGeo, matMagentaNeon);
-    g.add(thorax);
-    const head = new THREE.Mesh(bugHeadGeo, matWallDark);
-    head.position.set(0, -0.01, 0.14);
-    g.add(head);
-    for (const ex of [-0.032, 0.032]) {
-      const eye = new THREE.Mesh(bugEyeGeo, matCyanNeon);
-      eye.position.set(ex, 0.01, 0.19);
-      g.add(eye);
-    }
-    for (const lz of [-0.06, 0.04]) {
-      const legBar = new THREE.Mesh(bugLegGeo, matWallDark);
-      legBar.position.set(0, -0.03, lz);
-      g.add(legBar);
-    }
-
-    const ring = new THREE.Mesh(bugRingGeo, matAmberNeon);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = -0.04;
-    g.add(ring);
+    g.add(new THREE.Mesh(mergedBugGeo, matBugMerged));
 
     // Single lightweight hit sphere for fast raycasting
-    const hitSphere = new THREE.Mesh(
-      track(new THREE.SphereGeometry(0.3, 8, 8)),
-      SHARED_HITBOX_MAT
-    );
+    const hitSphere = new THREE.Mesh(bugHitGeo, SHARED_HITBOX_MAT);
     hitSphere.userData.interactive = {
       type: 'bug',
       bugId: loc.id,
@@ -1410,17 +1467,22 @@ export function buildDiorama(): DioramaHandles {
   // =========================================================================
   let screenTimer = 0;
   let screenTurn = 0;
+  let isEcoMode = false;
+  const beaconOnColor = new THREE.Color(0xff2e97);
+  const beaconOffColor = new THREE.Color(0x4a1030);
+  const signLitColor = new THREE.Color(0xffffff);
+  const signDimColor = new THREE.Color(0xb8c2d4);
 
   const update = (elapsed: number, delta: number, bugsFound: number, hoveredZone: ZoneId | null) => {
-    // Shaders uniforms
+    // Shaders uniforms (skip weather shaders when hidden in sunny LIGHT mode)
     matHologram.uniforms.uTime.value = elapsed;
     matArcadeCRT.uniforms.uTime.value = elapsed;
     matMainCRT.uniforms.uTime.value = elapsed;
     matTelemetryCRT.uniforms.uTime.value = elapsed;
     matSteam.uniforms.uTime.value = elapsed;
-    motes.material.uniforms.uTime.value = elapsed;
-    rain.material.uniforms.uTime.value = elapsed;
-    matPuddle.uniforms.uTime.value = elapsed;
+    if (motes.points.visible) motes.material.uniforms.uTime.value = elapsed;
+    if (rain.lines.visible) rain.material.uniforms.uTime.value = elapsed;
+    if (puddlesMesh.visible) matPuddle.uniforms.uTime.value = elapsed;
 
     // Gently sway hanging lanterns in the night breeze
     for (let i = 0; i < lanternGroups.length; i++) {
@@ -1446,7 +1508,7 @@ export function buildDiorama(): DioramaHandles {
     fanGroup.rotation.z -= delta * 5.2;
 
     // Blink antenna beacon
-    beaconMat.emissiveIntensity = Math.sin(elapsed * 4.5) > 0 ? 2.8 : 0.35;
+    beaconMat.color.copy(Math.sin(elapsed * 4.5) > 0 ? beaconOnColor : beaconOffColor);
 
     // Float & rotate Hologram Bug Specimen #404
     holoBug.position.y = 1.44 + Math.sin(elapsed * 2.1) * 0.09;
@@ -1454,8 +1516,8 @@ export function buildDiorama(): DioramaHandles {
     diagRing.rotation.z = -elapsed * 1.4;
 
     // Subtle living neon flicker on rooftop sign
-    const flicker = Math.sin(elapsed * 27) * Math.sin(elapsed * 7.3) > 0.96 ? 0.72 : 1.05;
-    signFaceMat.emissiveIntensity = flicker;
+    const flicker = Math.sin(elapsed * 27) * Math.sin(elapsed * 7.3) > 0.96;
+    signFaceMat.color.copy(flicker ? signDimColor : signLitColor);
 
     // Animate hidden glitch bugs
     for (let i = 0; i < bugs.length; i++) {
@@ -1474,9 +1536,10 @@ export function buildDiorama(): DioramaHandles {
       }
     }
 
-    // Stagger CanvasTexture screen redraws (1 screen per 85ms tick -> zero GPU upload spikes)
+    // Stagger CanvasTexture screen redraws (1 screen per tick -> zero GPU upload spikes)
     screenTimer += delta;
-    if (screenTimer >= 0.085) {
+    const interval = isEcoMode ? 0.34 : 0.16;
+    if (screenTimer >= interval) {
       screenTimer = 0;
       if (screenTurn === 0) liveScreens.mainMonitor.update(elapsed, bugsFound);
       else if (screenTurn === 1) liveScreens.arcadeScreen.update(elapsed);
@@ -1485,27 +1548,72 @@ export function buildDiorama(): DioramaHandles {
     }
   };
 
+  const setEcoMode = (eco: boolean) => {
+    isEcoMode = eco;
+    motes.points.geometry.setDrawRange(0, eco ? 48 : 120);
+    rain.lines.geometry.setDrawRange(0, (eco ? 90 : 220) * 2);
+  };
+
+  const setPixelRatio = (dpr: number) => {
+    motes.material.uniforms.uPixelRatio.value = dpr;
+  };
+
   const applyTheme = (palette: ThemePalette) => {
     matCyanNeon.color.setHex(palette.primary);
-    matCyanNeon.emissive.setHex(palette.primary);
     matMagentaNeon.color.setHex(palette.secondary);
-    matMagentaNeon.emissive.setHex(palette.secondary);
     matEmeraldNeon.color.setHex(palette.tertiary);
-    matEmeraldNeon.emissive.setHex(palette.tertiary);
     matAmberNeon.color.setHex(palette.accent);
-    matAmberNeon.emissive.setHex(palette.accent);
+    beaconOnColor.setHex(palette.secondary);
 
     matHologram.uniforms.uColor.value.setHex(palette.tertiary);
     matHologram.uniforms.uGlitchColor.value.setHex(palette.secondary);
     matPuddle.uniforms.uColorA.value.setHex(palette.primary);
     matPuddle.uniforms.uColorB.value.setHex(palette.secondary);
     rain.material.uniforms.uColor.value.setHex(palette.rain);
+
+    // Sunny clear weather in LIGHT mode: disable rain, wet puddles & night motes (saves 3 draw calls!)
+    const isLight = Boolean(palette.isLight);
+    rain.lines.visible = !isLight;
+    puddlesMesh.visible = !isLight;
+    motes.points.visible = !isLight;
+
+    // Adapt full diorama interior & architecture palette for Daylight Lab vs Night Cyberpunk
+    if (isLight) {
+      matWall.emissive.setHex(0x8aa4c2);
+      matWall.emissiveIntensity = 0.65;
+      matFloor.emissive.setHex(0xa3b7cc);
+      matFloor.emissiveIntensity = 0.72;
+      matArcadeBody.color.setHex(0xe2ebf7);
+      matDesk.color.setHex(0xcbd5e1);
+      matDarkMetal.color.setHex(0x64748b);
+      matWallDark.color.setHex(0x94a3b8);
+      matRug.color.setHex(0xc7d2fe);
+      matStoolSeat.color.setHex(0xf43f5e);
+      slatMat.color.setHex(0xe2e8f0);
+      bldgMat.color.setHex(0xc8d9ec);
+      matGlass.color.setHex(0x38bdf8);
+      matGlass.emissive.setHex(0xbae6fd);
+    } else {
+      matWall.emissive.setHex(0x000000);
+      matWall.emissiveIntensity = 0;
+      matFloor.emissive.setHex(0x000000);
+      matFloor.emissiveIntensity = 0;
+      matArcadeBody.color.setHex(0x1c1738);
+      matDesk.color.setHex(0x1e2846);
+      matDarkMetal.color.setHex(0x1e2640);
+      matWallDark.color.setHex(0x171d36);
+      matRug.color.setHex(0x1a1338);
+      matStoolSeat.color.setHex(0xff2e97);
+      slatMat.color.setHex(0x22294a);
+      bldgMat.color.setHex(0x0b1024);
+      matGlass.color.setHex(0x7ef9ff);
+      matGlass.emissive.setHex(0x1a5566);
+    }
   };
 
   const triggerVictoryMode = () => {
     // Turn perimeter accents into celebratory QA PASS Emerald!
     matMagentaNeon.color.setHex(0x00ff9d);
-    matMagentaNeon.emissive.setHex(0x00ff9d);
     matHologram.uniforms.uColor.value.setHex(0x00f0ff);
   };
 
@@ -1520,6 +1628,8 @@ export function buildDiorama(): DioramaHandles {
     liveScreens,
     update,
     applyTheme,
+    setEcoMode,
+    setPixelRatio,
     triggerVictoryMode,
     dispose,
   };

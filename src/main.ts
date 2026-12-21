@@ -1,6 +1,7 @@
 import './styles/main.css';
 import { UI_STRINGS, type Lang, type ZoneId } from './data/portfolio';
 import { sfx } from './audio/sfx';
+import { THEMES, type ThemeId } from './scene/buildDiorama';
 import { SceneController } from './scene/sceneController';
 import { HudController } from './ui/hud';
 
@@ -24,51 +25,58 @@ function bootstrap(): void {
 
   const hud = new HudController(currentLang);
   let lastHoverKey = '';
+  let scene: SceneController | null = null;
+  let webglAvailable = true;
 
-  const scene = new SceneController(canvasRoot, {
-    onZoneSelect: (zone) => {
-      sfx.playSelect();
-      hud.setActiveZone(zone);
-    },
-    onBugSquash: (_bugId, found, total) => {
-      const s = UI_STRINGS[currentLang];
-      if (found >= total) {
-        sfx.playVictory();
-        hud.showToast(s.bugVictoryToast);
-      } else {
-        sfx.playBugSquash();
-        hud.showToast(s.bugFoundToast(found, total));
-      }
-      hud.updateBugCount(found, total);
-    },
-    onHoverChange: (meta, x, y) => {
-      canvasRoot.classList.toggle('is-hovering', Boolean(meta));
-      if (!meta) {
-        lastHoverKey = '';
-        hud.updateTooltip(null, null, false, x, y);
-        return;
-      }
-      const key = meta.type === 'bug' ? meta.bugId : meta.zone;
-      if (key !== lastHoverKey) {
-        lastHoverKey = key;
-        sfx.playHover();
-      }
-      hud.updateTooltip(meta.tag, meta.label, meta.type === 'bug', x, y);
-    },
-    onTelemetry: (fps, draws, tris) => {
-      telFps.textContent = String(fps);
-      telDraws.textContent = String(draws);
-      telTris.textContent = tris > 999 ? `${(tris / 1000).toFixed(1)}k` : String(tris);
-    },
-    onAutoOptimize: (preset, reason) => {
-      document.getElementById('quality-label')!.textContent = preset;
-      hud.showToast(`⚡ Auto-QA: ${reason}`);
-    },
-  });
+  try {
+    scene = new SceneController(canvasRoot, {
+      onZoneSelect: (zone) => {
+        sfx.playSelect();
+        hud.setActiveZone(zone);
+      },
+      onBugSquash: (_bugId, found, total) => {
+        const s = UI_STRINGS[currentLang];
+        if (found >= total) {
+          sfx.playVictory();
+          hud.showToast(s.bugVictoryToast);
+        } else {
+          sfx.playBugSquash();
+          hud.showToast(s.bugFoundToast(found, total));
+        }
+        hud.updateBugCount(found, total);
+      },
+      onHoverChange: (meta, x, y) => {
+        canvasRoot.classList.toggle('is-hovering', Boolean(meta));
+        if (!meta) {
+          lastHoverKey = '';
+          hud.updateTooltip(null, null, false, x, y);
+          return;
+        }
+        const key = meta.type === 'bug' ? meta.bugId : meta.zone;
+        if (key !== lastHoverKey) {
+          lastHoverKey = key;
+          sfx.playHover();
+        }
+        hud.updateTooltip(meta.tag, meta.label, meta.type === 'bug', x, y);
+      },
+      onTelemetry: (fps, draws, tris) => {
+        telFps.textContent = String(fps);
+        telDraws.textContent = String(draws);
+        telTris.textContent = tris > 999 ? `${(tris / 1000).toFixed(1)}k` : String(tris);
+      },
+      onAutoOptimize: (preset, reason) => {
+        document.getElementById('quality-label')!.textContent = preset;
+        hud.showToast(`⚡ Auto-QA: ${reason}`);
+      },
+    });
+  } catch (err) {
+    webglAvailable = false;
+    console.warn('WebGL unavailable, falling back to 2D Quick-Read mode:', err);
+  }
 
   const navigateTo = (zone: ZoneId) => {
     sfx.playSelect();
-    scene.focusZone(zone);
+    scene?.focusZone(zone);
     hud.setActiveZone(zone);
   };
 
@@ -169,19 +177,50 @@ function bootstrap(): void {
   };
   document.getElementById('btn-lang')!.addEventListener('click', toggleLanguage);
 
-  // Theme Switcher (CYBER / SYNTH / MATRIX)
+  // Theme Switcher (CYBER / SYNTH / MATRIX / LIGHT) with persistence + 2D fallback support
+  const themeOrder: ThemeId[] = ['CYBER', 'SYNTH', 'MATRIX', 'LIGHT'];
   const themeLabel = document.getElementById('theme-label')!;
-  const switchTheme = () => {
-    const id = scene.cycleTheme();
+  const themeIcon = document.getElementById('theme-icon')!;
+  const savedTheme = localStorage.getItem('qa-portfolio-theme') as ThemeId | null;
+  let currentTheme: ThemeId =
+    savedTheme && themeOrder.includes(savedTheme) ? savedTheme : 'CYBER';
+
+  const applyThemeUi = (id: ThemeId) => {
+    currentTheme = id;
+    localStorage.setItem('qa-portfolio-theme', id);
     themeLabel.textContent = id;
+    themeIcon.textContent = id === 'LIGHT' ? '☀️' : '🎨';
+    if (!scene) {
+      const palette = THEMES[id];
+      const rootStyle = document.documentElement.style;
+      rootStyle.setProperty('--cyan', palette.cssPrimary);
+      rootStyle.setProperty('--magenta', palette.cssSecondary);
+      rootStyle.setProperty('--emerald', palette.cssTertiary);
+      if (palette.isLight) document.documentElement.dataset.theme = 'light';
+      else delete document.documentElement.dataset.theme;
+    }
+  };
+
+  if (currentTheme !== 'CYBER') {
+    const applied = scene ? scene.setTheme(currentTheme) : currentTheme;
+    applyThemeUi(applied);
+  }
+
+  const switchTheme = () => {
+    const id = scene
+      ? scene.cycleTheme()
+      : themeOrder[(themeOrder.indexOf(currentTheme) + 1) % themeOrder.length];
+    applyThemeUi(id);
     sfx.playSelect();
     hud.showToast(UI_STRINGS[currentLang].themeNames[id]);
   };
   document.getElementById('btn-theme')!.addEventListener('click', switchTheme);
 
-  // Quality Toggle (HIGH vs ECO)
+  // Quality Toggle (HIGH vs ECO) — sync initial label with smart hardware detection
   const qualityLabel = document.getElementById('quality-label')!;
+  qualityLabel.textContent = scene ? scene.getQuality() : '2D';
   document.getElementById('btn-quality')!.addEventListener('click', () => {
+    if (!scene) return;
     const preset = scene.toggleQuality();
     qualityLabel.textContent = preset;
     sfx.playHover();
@@ -190,13 +229,17 @@ function bootstrap(): void {
   });
 
   // 2D Quick-Read Toggle
+  const liteCloseBtn = document.getElementById('lite-close')!;
   const setLite = (open: boolean) => {
     hud.setLiteMode(open);
-    scene.setPaused(open);
+    scene?.setPaused(open);
     sfx.playHover();
   };
   document.getElementById('btn-lite')!.addEventListener('click', () => setLite(true));
-  document.getElementById('lite-close')!.addEventListener('click', () => setLite(false));
+  liteCloseBtn.addEventListener('click', () => {
+    if (!webglAvailable) return;
+    setLite(false);
+  });
 
   // Keyboard shortcuts (1-5 for zones, Esc for overview)
   const keyMap: Record<string, ZoneId> = {
@@ -209,6 +252,7 @@ function bootstrap(): void {
   };
   window.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    scene?.wakeActivity();
     if (e.key === 't' || e.key === 'T') {
       switchTheme();
       return;
@@ -224,12 +268,19 @@ function bootstrap(): void {
     }
   });
 
-  // Reveal scene smoothly once first frame is compiled
-  loaderFill.style.width = '100%';
-  loaderStatus.textContent = 'SYSTEM READY // 60 FPS TARGET';
-  window.setTimeout(() => {
+  // Reveal scene smoothly once first frame is compiled (or open 2D mode if WebGL failed)
+  if (!webglAvailable) {
     loader.classList.add('hidden');
-  }, 380);
+    liteCloseBtn.style.display = 'none';
+    hud.setLiteMode(true);
+    hud.showToast(UI_STRINGS[currentLang].webglFallbackToast, 5000);
+  } else {
+    loaderFill.style.width = '100%';
+    loaderStatus.textContent = 'SYSTEM READY // 60 FPS TARGET';
+    window.setTimeout(() => {
+      loader.classList.add('hidden');
+    }, 380);
+  }
 }
 
 bootstrap();

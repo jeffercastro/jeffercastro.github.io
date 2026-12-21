@@ -68,16 +68,27 @@ export class SceneController {
   private hoveredZone: ZoneId | null = null;
 
   private quality: QualityPreset = 'HIGH';
+  private postLoading = false;
   private lowFpsStreak = 0;
   private dprSteppedDown = false;
   private disposed = false;
+  private canvasRect: DOMRect;
+  private bgColor = new THREE.Color(0x070914);
   private themeIndex = 0;
-  private readonly themeOrder: ThemeId[] = ['CYBER', 'SYNTH', 'MATRIX'];
+  private readonly themeOrder: ThemeId[] = ['CYBER', 'SYNTH', 'MATRIX', 'LIGHT'];
+  private hemiLight: THREE.HemisphereLight;
+  private keyLight: THREE.DirectionalLight;
   private cyanFill: THREE.PointLight;
   private magentaFill: THREE.PointLight;
   private emeraldFill: THREE.PointLight;
   private bugsFound = 0;
   private activeZone: ZoneId = 'overview';
+
+  // Smart Idle FPS Throttling (saves laptop battery & fan noise while reading)
+  private lastInteractionTime = performance.now();
+  private lastRenderTime = 0;
+  private readonly idleDelayMs = 4500;
+  private readonly idleFrameIntervalMs = 1000 / 24;
 
   // Camera transition state
   private isTransitioning = false;
@@ -101,32 +112,46 @@ export class SceneController {
     this.container = container;
     this.callbacks = callbacks;
 
-    // 1. Renderer
+    // 1. Renderer (stencil disabled to save VRAM & framebuffer bandwidth)
+    const isMobileViewport =
+      window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 768;
+
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: !isMobileViewport,
       powerPreference: 'high-performance',
       alpha: false,
+      stencil: false,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+    // Smart hardware detection so recruiters on office laptops / phones start lag-free
+    this.quality = this.detectInitialQuality(isMobileViewport);
+    const initialDpr = this.computeTargetDpr();
+    this.renderer.setPixelRatio(initialDpr);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.shadowMap.enabled = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.container.appendChild(this.renderer.domElement);
+    this.canvasRect = this.renderer.domElement.getBoundingClientRect();
 
     // 2. Scene & Atmospheric Night Fog
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x070914);
+    this.scene.background = this.bgColor;
     this.scene.fog = new THREE.FogExp2(0x070914, 0.032);
 
-    // 3. Camera
+    // 3. Camera (with adaptive portrait FOV for mobile screens)
+    const initialAspect = window.innerWidth / Math.max(window.innerHeight, 1);
     this.camera = new THREE.PerspectiveCamera(
-      42,
-      window.innerWidth / window.innerHeight,
+      this.computeFovForAspect(initialAspect),
+      initialAspect,
       0.1,
       80
     );
     this.camera.position.copy(CAMERA_PRESETS.overview.pos);
+    if (initialAspect < 1) {
+      this.camera.position.multiplyScalar(1.14);
+    }
 
     // 4. OrbitControls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -134,7 +159,7 @@ export class SceneController {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.065;
     this.controls.minDistance = 3.2;
-    this.controls.maxDistance = 17.5;
+    this.controls.maxDistance = 20;
     this.controls.maxPolarAngle = Math.PI * 0.485;
     this.controls.minPolarAngle = Math.PI * 0.14;
     this.controls.enablePan = false;
@@ -143,19 +168,16 @@ export class SceneController {
     // Cancel camera auto-glide if user manually grabs the orbit view
     this.controls.addEventListener('start', () => {
       this.isTransitioning = false;
+      this.wakeActivity();
     });
 
-    // 5. Balanced Low-Cost Neon Lighting Rig (crisp silhouette separation + neon accents)
-    const hemi = new THREE.HemisphereLight(0xa4c8ff, 0x241740, 1.35);
-    this.scene.add(hemi);
+    // 5. Lean 5-Light Neon Rig (folded rim into hemisphere to save 1 light/pixel globally)
+    this.hemiLight = new THREE.HemisphereLight(0xb0d0ff, 0x2c1c4d, 1.55);
+    this.scene.add(this.hemiLight);
 
-    const keyDir = new THREE.DirectionalLight(0xd8eeff, 1.55);
-    keyDir.position.set(7, 11, 8);
-    this.scene.add(keyDir);
-
-    const rimDir = new THREE.DirectionalLight(0x7aa2ff, 0.85);
-    rimDir.position.set(-7, 9, -8);
-    this.scene.add(rimDir);
+    this.keyLight = new THREE.DirectionalLight(0xd8eeff, 1.55);
+    this.keyLight.position.set(7, 11, 8);
+    this.scene.add(this.keyLight);
 
     this.cyanFill = new THREE.PointLight(0x00f0ff, 6.2, 11, 1.6);
     this.cyanFill.position.set(-0.2, 2.8, 0.3);
@@ -171,31 +193,88 @@ export class SceneController {
 
     // 6. Build QA Arcade Diorama
     this.diorama = buildDiorama();
+    this.diorama.setEcoMode(this.quality === 'ECO');
+    this.diorama.setPixelRatio(initialDpr);
     this.scene.add(this.diorama.root);
 
-    // 7. Lazy-load Postprocessing chunk so frame 0 paints immediately
+    // 7. Only lazy-load Postprocessing chunk if HIGH quality is active
+    if (this.quality === 'HIGH') {
+      this.ensurePostPipeline();
+    }
+
+    this.bindEvents();
+    this.animate();
+  }
+
+  private detectInitialQuality(isMobileViewport: boolean): QualityPreset {
+    if (isMobileViewport) return 'ECO';
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return 'ECO';
+    const cores = navigator.hardwareConcurrency || 8;
+    const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    if (cores <= 4 || (typeof mem === 'number' && mem <= 4)) return 'ECO';
+
+    try {
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) {
+        const gpu = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+        if (/SwiftShader|llvmpipe|Software|Microsoft Basic|Intel\(R\) HD|Intel\(R\) UHD|Mali-G5|Adreno \(TM\) 5|PowerVR/i.test(gpu)) {
+          return 'ECO';
+        }
+      }
+    } catch {
+      // Ignore WebGL debug info restrictions
+    }
+    return 'HIGH';
+  }
+
+  private computeTargetDpr(): number {
+    if (this.quality === 'ECO' || this.dprSteppedDown) return 1;
+    const isMobile = window.innerWidth <= 768;
+    return Math.min(window.devicePixelRatio || 1, isMobile ? 1.25 : 1.5);
+  }
+
+  private ensurePostPipeline(): void {
+    if (this.post || this.postLoading) return;
+    this.postLoading = true;
     void import('./postprocessing').then(({ createPostPipeline }) => {
+      this.postLoading = false;
       if (this.disposed) return;
       this.post = createPostPipeline(this.renderer, this.scene, this.camera, (calls, tris) => {
         this.lastSceneCalls = calls;
         this.lastSceneTriangles = tris;
       });
       this.post.bloomPass.enabled = this.quality === 'HIGH';
+      this.post.resize(window.innerWidth, window.innerHeight);
     });
+  }
 
-    this.bindEvents();
-    this.animate();
+  public getQuality(): QualityPreset {
+    return this.quality;
   }
 
   public focusZone(zone: ZoneId): void {
+    this.wakeActivity();
     this.activeZone = zone;
     const preset = CAMERA_PRESETS[zone];
     this.startCamPos.copy(this.camera.position);
     this.startTarget.copy(this.controls.target);
     this.endCamPos.copy(preset.pos);
+    if (this.camera.aspect < 1 && zone === 'overview') {
+      this.endCamPos.multiplyScalar(1.14);
+    }
     this.endTarget.copy(preset.target);
     this.transitionProgress = 0;
     this.isTransitioning = true;
+  }
+
+  private computeFovForAspect(aspect: number): number {
+    if (aspect >= 1) return 42;
+    return THREE.MathUtils.clamp(42 + (1 - aspect) * 34, 42, 62);
+  }
+
+  public wakeActivity(): void {
+    this.lastInteractionTime = performance.now();
   }
 
   public getActiveZone(): ZoneId {
@@ -207,28 +286,58 @@ export class SceneController {
     this.lowFpsStreak = 0;
     this.dprSteppedDown = false;
     const isHigh = this.quality === 'HIGH';
-    this.renderer.setPixelRatio(isHigh ? Math.min(window.devicePixelRatio, 2) : 1);
-    if (this.post) {
-      this.post.bloomPass.enabled = isHigh;
+    const dpr = this.computeTargetDpr();
+    this.renderer.setPixelRatio(dpr);
+    this.diorama.setEcoMode(!isHigh);
+    this.diorama.setPixelRatio(dpr);
+    if (isHigh) {
+      this.ensurePostPipeline();
+      if (this.post) this.post.bloomPass.enabled = true;
+    } else if (this.post) {
+      this.post.bloomPass.enabled = false;
     }
     this.onResize();
     return this.quality;
   }
 
-  public cycleTheme(): ThemeId {
-    this.themeIndex = (this.themeIndex + 1) % this.themeOrder.length;
-    const id = this.themeOrder[this.themeIndex];
-    const palette = THEMES[id];
+  public setTheme(id: ThemeId): ThemeId {
+    const idx = this.themeOrder.indexOf(id);
+    this.themeIndex = idx >= 0 ? idx : 0;
+    const resolvedId = this.themeOrder[this.themeIndex];
+    const palette = THEMES[resolvedId];
+    this.wakeActivity();
 
     this.diorama.applyTheme(palette);
     this.cyanFill.color.setHex(palette.primary);
     this.magentaFill.color.setHex(palette.secondary);
     this.emeraldFill.color.setHex(palette.tertiary);
 
-    const bgColor = new THREE.Color(palette.bg);
-    this.scene.background = bgColor;
+    this.bgColor.setHex(palette.bg);
     if (this.scene.fog instanceof THREE.FogExp2) {
-      this.scene.fog.color.copy(bgColor);
+      this.scene.fog.color.copy(this.bgColor);
+      this.scene.fog.density = palette.isLight ? 0.018 : 0.032;
+    }
+
+    if (palette.isLight) {
+      this.hemiLight.color.setHex(0xf2f8ff);
+      this.hemiLight.groundColor.setHex(0xcbd5e1);
+      this.hemiLight.intensity = 2.05;
+      this.keyLight.color.setHex(0xfff4e0);
+      this.keyLight.intensity = 2.15;
+      this.cyanFill.intensity = 2.4;
+      this.magentaFill.intensity = 2.1;
+      this.emeraldFill.intensity = 2.0;
+      document.documentElement.dataset.theme = 'light';
+    } else {
+      this.hemiLight.color.setHex(0xb0d0ff);
+      this.hemiLight.groundColor.setHex(0x2c1c4d);
+      this.hemiLight.intensity = 1.55;
+      this.keyLight.color.setHex(0xd8eeff);
+      this.keyLight.intensity = 1.55;
+      this.cyanFill.intensity = 6.2;
+      this.magentaFill.intensity = 5.4;
+      this.emeraldFill.intensity = 4.8;
+      delete document.documentElement.dataset.theme;
     }
 
     const rootStyle = document.documentElement.style;
@@ -236,7 +345,12 @@ export class SceneController {
     rootStyle.setProperty('--magenta', palette.cssSecondary);
     rootStyle.setProperty('--emerald', palette.cssTertiary);
 
-    return id;
+    return resolvedId;
+  }
+
+  public cycleTheme(): ThemeId {
+    const nextId = this.themeOrder[(this.themeIndex + 1) % this.themeOrder.length];
+    return this.setTheme(nextId);
   }
 
   public setPaused(paused: boolean): void {
@@ -257,6 +371,8 @@ export class SceneController {
     dom.addEventListener('pointerleave', this.onPointerLeave, { passive: true });
     dom.addEventListener('pointerdown', this.onPointerDown, { passive: true });
     dom.addEventListener('pointerup', this.onPointerUp, { passive: true });
+    dom.addEventListener('wheel', this.onUserWake, { passive: true });
+    dom.addEventListener('touchstart', this.onUserWake, { passive: true });
     dom.addEventListener('webglcontextlost', this.onContextLost);
     dom.addEventListener('webglcontextrestored', this.onContextRestored);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -285,17 +401,25 @@ export class SceneController {
     this.setPaused(document.hidden);
   };
 
+  private onUserWake = (): void => {
+    this.wakeActivity();
+  };
+
   private onResize = (): void => {
+    this.wakeActivity();
     const w = window.innerWidth;
-    const h = window.innerHeight;
-    this.camera.aspect = w / h;
+    const h = Math.max(window.innerHeight, 1);
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+    this.camera.fov = this.computeFovForAspect(aspect);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    this.canvasRect = this.renderer.domElement.getBoundingClientRect();
     this.post?.resize(w, h);
   };
 
   private updatePointer(e: PointerEvent): void {
-    const rect = this.renderer.domElement.getBoundingClientRect();
+    const rect = this.canvasRect;
     this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
   }
@@ -324,6 +448,7 @@ export class SceneController {
   }
 
   private onPointerMove = (e: PointerEvent): void => {
+    this.wakeActivity();
     if (this.isPointerDown) return; // Skip raycasting completely while dragging orbit camera
     this.updatePointer(e);
     this.pointerClient.set(e.clientX, e.clientY);
@@ -354,6 +479,7 @@ export class SceneController {
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    this.wakeActivity();
     this.isPointerDown = true;
     this.pointerDownPos.set(e.clientX, e.clientY);
   };
@@ -384,11 +510,23 @@ export class SceneController {
     }
   };
 
-  private animate = (): void => {
+  private animate = (now = performance.now()): void => {
     this.rafId = requestAnimationFrame(this.animate);
     if (this.isPaused) return;
 
-    const delta = Math.min(this.clock.getDelta(), 0.05);
+    // Smart Idle FPS Throttling: drop to ~24 FPS while reading a drawer or after idle delay
+    const isReadingDrawer = this.activeZone !== 'overview' && !this.isTransitioning;
+    const isIdleThrottled =
+      !this.isPointerDown &&
+      !this.isTransitioning &&
+      (isReadingDrawer || now - this.lastInteractionTime > this.idleDelayMs);
+
+    if (isIdleThrottled && now - this.lastRenderTime < this.idleFrameIntervalMs) {
+      return;
+    }
+    this.lastRenderTime = now;
+
+    const delta = Math.min(this.clock.getDelta(), 0.08);
     const elapsed = this.clock.elapsedTime;
 
     // Smooth Cubic-Out Camera Transition
@@ -422,21 +560,24 @@ export class SceneController {
       const fps = Math.round(this.frameCount / this.fpsAccum);
       this.callbacks.onTelemetry(fps, this.lastSceneCalls, this.lastSceneTriangles);
 
-      if (this.quality === 'HIGH' && fps < 40) {
-        this.lowFpsStreak += 1;
-        if (this.lowFpsStreak >= 3) {
+      if (!isIdleThrottled && this.quality === 'HIGH' && fps < 45) {
+        this.lowFpsStreak += fps < 28 ? 2 : 1;
+        if (this.lowFpsStreak >= 2) {
           this.lowFpsStreak = 0;
-          if (!this.dprSteppedDown && this.renderer.getPixelRatio() > 1) {
+          if (!this.dprSteppedDown && this.renderer.getPixelRatio() > 1 && fps >= 28) {
             this.dprSteppedDown = true;
             this.renderer.setPixelRatio(1);
+            this.diorama.setPixelRatio(1);
             this.onResize();
             this.callbacks.onAutoOptimize?.('HIGH', 'DPR ajustado a 1x para mantener fluidez');
           } else {
             this.quality = 'ECO';
             if (this.post) this.post.bloomPass.enabled = false;
             this.renderer.setPixelRatio(1);
+            this.diorama.setEcoMode(true);
+            this.diorama.setPixelRatio(1);
             this.onResize();
-            this.callbacks.onAutoOptimize?.('ECO', 'Modo ECO activado automáticamente (<40 FPS)');
+            this.callbacks.onAutoOptimize?.('ECO', 'Modo ECO activado automáticamente');
           }
         }
       } else {
@@ -454,6 +595,8 @@ export class SceneController {
     window.removeEventListener('resize', this.onResize);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     const dom = this.renderer.domElement;
+    dom.removeEventListener('wheel', this.onUserWake);
+    dom.removeEventListener('touchstart', this.onUserWake);
     dom.removeEventListener('webglcontextlost', this.onContextLost);
     dom.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.controls.dispose();
