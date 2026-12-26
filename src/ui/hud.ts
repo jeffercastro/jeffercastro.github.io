@@ -383,6 +383,8 @@ export class HudController {
     const links = [
       { label: s.githubLinkLabel, href: p.contact.github, tag: s.openLabel },
       { label: s.linkedinLinkLabel, href: p.contact.linkedin, tag: s.openLabel },
+      { label: s.qaReportLinkLabel, href: './qa-report/', tag: s.openLabel },
+      { label: s.qaStepsLinkLabel, href: './qa-steps/', tag: s.openLabel },
     ];
     links.forEach((l) => {
       const a = document.createElement('a');
@@ -466,6 +468,8 @@ export class HudController {
           <span class="tag-chip">${p.contact.email}</span>
           <a class="tag-chip" href="${p.contact.github}" target="_blank" rel="noopener">GitHub ↗</a>
           <a class="tag-chip" href="${p.contact.linkedin}" target="_blank" rel="noopener">LinkedIn ↗</a>
+          <a class="tag-chip" href="./qa-report/" target="_blank" rel="noopener">Playwright QA Report ↗</a>
+          <a class="tag-chip" href="./qa-steps/" target="_blank" rel="noopener">Visual Steps QA ↗</a>
         </div>
       </section>
     `;

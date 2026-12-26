@@ -62,6 +62,8 @@ export interface UiStrings {
   openLabel: string;
   githubLinkLabel: string;
   linkedinLinkLabel: string;
+  qaReportLinkLabel: string;
+  qaStepsLinkLabel: string;
   backTo3d: string;
   emailCopied: string;
   bugHintToast: string;
@@ -107,6 +109,8 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     openLabel: 'ABRIR ↗',
     githubLinkLabel: '💻 GitHub · Suites & Repos QA',
     linkedinLinkLabel: '💼 LinkedIn · Experiencia QA',
+    qaReportLinkLabel: '📊 Reporte Playwright QA (CI/CD en vivo)',
+    qaStepsLinkLabel: '📸 Evidencia Visual Paso a Paso (CI/CD)',
     backTo3d: '← Volver al 3D',
     emailCopied: 'Email copiado al portapapeles',
     bugHintToast: '🔎 Pista: hay 5 glitch-bugs ocultos (techo A/C, Arcade, escritorio, Comms y esquina neón)',
@@ -149,6 +153,8 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     openLabel: 'OPEN ↗',
     githubLinkLabel: '💻 GitHub · QA Frameworks & Repos',
     linkedinLinkLabel: '💼 LinkedIn · QA Experience',
+    qaReportLinkLabel: '📊 Live Playwright QA Report (CI/CD)',
+    qaStepsLinkLabel: '📸 Step-by-Step Visual Evidence (CI/CD)',
     backTo3d: '← Back to 3D',
     emailCopied: 'Email copied to clipboard',
     bugHintToast: '🔎 Hint: 5 glitch-bugs are hidden around the scene (AC roof, Arcade, desk, Comms & neon corner)',
