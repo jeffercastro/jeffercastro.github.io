@@ -101,7 +101,7 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     },
     experienceTitle: 'Trayectoria',
     viewGithub: 'Ver en GitHub ↗',
-    liveReport: 'Reporte HTML ↗',
+    liveReport: 'Demo en Vivo ↗',
     contactHeading: 'Hablemos de tu próximo release',
     copyLabel: 'COPIAR',
     openLabel: 'ABRIR ↗',
@@ -143,7 +143,7 @@ export const UI_STRINGS: Record<Lang, UiStrings> = {
     },
     experienceTitle: 'Experience',
     viewGithub: 'View on GitHub ↗',
-    liveReport: 'Live HTML Report ↗',
+    liveReport: 'Live Demo ↗',
     contactHeading: "Let's talk about your next release",
     copyLabel: 'COPY',
     openLabel: 'OPEN ↗',
@@ -211,8 +211,42 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
     ],
     projects: [
       {
-        id: 'pulsecrm-qa-studio',
+        id: 'llm-wiretap-guardrails',
         code: 'REPO-01',
+        title: 'LLM Wiretap & Guardrails QA Studio',
+        category: 'AI Security QA · OWASP LLM Top 10',
+        verdict: '0% ASR · 0% FPR',
+        reproRate: 'OWASP LLM',
+        summary:
+          'Interceptor (wiretap) de tráfico LLM en tiempo real y suite Red-Team de 20 casos (Prompt Injection, PII/Secrets, XSS y Excessive Agency) con modo dual Protected vs Vulnerable y pipeline CI/CD de 5 etapas.',
+        stack: ['TypeScript', 'OWASP LLM', 'Vitest', 'Playwright', 'Docker'],
+        bugsCaught: [
+          'Bloqueo y redacción determinista (0% ASR, 0% FPR) sobre ataques LLM01, LLM02, LLM05 y LLM06.',
+          'Inspector en vivo (Input → Raw LLM → Output/Tool Firewall) con demo interactiva en GitHub Pages.',
+        ],
+        repoUrl: 'https://github.com/jeffercastro/llm-wiretap-guardrails',
+        liveUrl: 'https://jeffercastro.github.io/llm-wiretap-guardrails/',
+      },
+      {
+        id: 'qa-release-tracker-cicd',
+        code: 'REPO-02',
+        title: 'QA Release Gatekeeper · 5-Stage CI/CD',
+        category: 'Full-Stack QA · CI/CD Quality Gates & Docker',
+        verdict: '5-STAGE CI/CD',
+        reproRate: '100% COVERAGE',
+        summary:
+          'App full-stack (API REST Node 22 + Vite) para evaluar Quality Gates GO/NO-GO de releases, respaldada por un pipeline CI/CD encadenado de 5 etapas (Typecheck, Lint, Unit 100%, API, Playwright E2E, Docker y CD).',
+        stack: ['TypeScript', 'GitHub Actions', 'Vitest', 'Playwright', 'Docker'],
+        bugsCaught: [
+          'Quality Gates encadenados: cualquier fallo en tests unitarios, API o E2E bloquea el build Docker y el despliegue.',
+          'Incluye PR #1 documentado demostrando un bloqueo real de CI por regresión P0 y su corrección automática.',
+        ],
+        repoUrl: 'https://github.com/jeffercastro/qa-release-tracker-cicd',
+        liveUrl: 'https://jeffercastro.github.io/qa-release-tracker-cicd/',
+      },
+      {
+        id: 'pulsecrm-qa-studio',
+        code: 'REPO-03',
         title: 'PulseCRM QA Studio · Self-Healing Engine',
         category: 'Full-Stack QA · Playwright & OpenAPI',
         verdict: 'SELF-HEALING',
@@ -228,7 +262,7 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
       },
       {
         id: 'playwright-e2e-framework',
-        code: 'REPO-02',
+        code: 'REPO-04',
         title: 'Playwright E2E & Visual Testing Framework',
         category: 'UI Automation · WCAG · Network Chaos',
         verdict: 'LIVE REPORT',
@@ -245,7 +279,7 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
       },
       {
         id: 'api-health-summarizer',
-        code: 'REPO-03',
+        code: 'REPO-05',
         title: 'API Health Summarizer · Diagnóstico con IA',
         category: 'QA AI · Python Async Monitoring',
         verdict: 'AI POWERED',
@@ -261,7 +295,7 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
       },
       {
         id: 'hybrid-fullstack-testing',
-        code: 'REPO-04',
+        code: 'REPO-06',
         title: 'Hybrid Full-Stack Testing · API + UI + SQL',
         category: 'SDET Shift-Left · PostgreSQL & Docker',
         verdict: 'SHIFT-LEFT',
@@ -277,7 +311,7 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
       },
       {
         id: 'api-automation-framework',
-        code: 'REPO-05',
+        code: 'REPO-07',
         title: 'API Automation Framework · Contract CI/CD',
         category: 'Backend QA · JSON Schema & CI',
         verdict: 'SCHEMA LOCKED',
@@ -413,8 +447,42 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
     ],
     projects: [
       {
-        id: 'pulsecrm-qa-studio',
+        id: 'llm-wiretap-guardrails',
         code: 'REPO-01',
+        title: 'LLM Wiretap & Guardrails QA Studio',
+        category: 'AI Security QA · OWASP LLM Top 10',
+        verdict: '0% ASR · 0% FPR',
+        reproRate: 'OWASP LLM',
+        summary:
+          'Real-time LLM traffic wiretap and 20-case OWASP Red-Team QA studio (Prompt Injection, PII/Secrets, Output XSS & Excessive Agency) with Protected vs Vulnerable modes and a 5-stage CI/CD pipeline.',
+        stack: ['TypeScript', 'OWASP LLM', 'Vitest', 'Playwright', 'Docker'],
+        bugsCaught: [
+          'Deterministic blocking & redaction (0% ASR, 0% FPR) across LLM01, LLM02, LLM05, and LLM06 vectors.',
+          'Live traffic inspector (Input → Raw LLM → Output/Tool Firewall) deployed as an interactive GitHub Pages studio.',
+        ],
+        repoUrl: 'https://github.com/jeffercastro/llm-wiretap-guardrails',
+        liveUrl: 'https://jeffercastro.github.io/llm-wiretap-guardrails/',
+      },
+      {
+        id: 'qa-release-tracker-cicd',
+        code: 'REPO-02',
+        title: 'QA Release Gatekeeper · 5-Stage CI/CD',
+        category: 'Full-Stack QA · CI/CD Quality Gates & Docker',
+        verdict: '5-STAGE CI/CD',
+        reproRate: '100% COVERAGE',
+        summary:
+          'Full-stack GO/NO-GO release tracker (Node 22 REST API + Vite) backed by a chained 5-stage CI/CD pipeline (Typecheck, Lint, 100% Unit Coverage, API, Playwright E2E, Docker healthcheck & CD).',
+        stack: ['TypeScript', 'GitHub Actions', 'Vitest', 'Playwright', 'Docker'],
+        bugsCaught: [
+          'Chained Quality Gates: any unit, API, or E2E failure automatically blocks Docker verification and Pages CD.',
+          'Includes documented PR #1 demonstrating a real P0 CI gate block and automated green recovery.',
+        ],
+        repoUrl: 'https://github.com/jeffercastro/qa-release-tracker-cicd',
+        liveUrl: 'https://jeffercastro.github.io/qa-release-tracker-cicd/',
+      },
+      {
+        id: 'pulsecrm-qa-studio',
+        code: 'REPO-03',
         title: 'PulseCRM QA Studio · Self-Healing Engine',
         category: 'Full-Stack QA · Playwright & OpenAPI',
         verdict: 'SELF-HEALING',
@@ -430,7 +498,7 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
       },
       {
         id: 'playwright-e2e-framework',
-        code: 'REPO-02',
+        code: 'REPO-04',
         title: 'Playwright E2E & Visual Testing Framework',
         category: 'UI Automation · WCAG · Network Chaos',
         verdict: 'LIVE REPORT',
@@ -447,7 +515,7 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
       },
       {
         id: 'api-health-summarizer',
-        code: 'REPO-03',
+        code: 'REPO-05',
         title: 'API Health Summarizer · AI Diagnostics',
         category: 'QA AI · Python Async Monitoring',
         verdict: 'AI POWERED',
@@ -463,7 +531,7 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
       },
       {
         id: 'hybrid-fullstack-testing',
-        code: 'REPO-04',
+        code: 'REPO-06',
         title: 'Hybrid Full-Stack Testing · API + UI + SQL',
         category: 'SDET Shift-Left · PostgreSQL & Docker',
         verdict: 'SHIFT-LEFT',
@@ -479,7 +547,7 @@ export const PORTFOLIO_BY_LANG: Record<Lang, PortfolioConfig> = {
       },
       {
         id: 'api-automation-framework',
-        code: 'REPO-05',
+        code: 'REPO-07',
         title: 'API Automation Framework · Contract CI/CD',
         category: 'Backend QA · JSON Schema & CI',
         verdict: 'SCHEMA LOCKED',
